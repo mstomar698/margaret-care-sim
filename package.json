@@ -1,0 +1,13 @@
+{
+  "name": "margaret-care-sim",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A voice role-play where a care trainee practises supporting Margaret, an 82-year-old resident reluctant to shower.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
