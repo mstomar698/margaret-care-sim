@@ -1,7 +1,8 @@
 // Margaret care-training simulation — tiny zero-dependency server.
-// Serves the static front-end and proxies two endpoints to Claude so the
-// API key never reaches the browser. If no key is found, it reports
-// {offline:true} and the browser falls back to its built-in scripted engine.
+// Serves the static front-end and proxies two endpoints to an LLM so the
+// API key never reaches the browser. Provider is chosen from whatever key is
+// present: a standard Anthropic key, else a Gemini key, else offline — in
+// which case the browser's built-in scripted engine takes over.
 
 import { createServer } from "node:http";
 import { readFile, readFileSync, existsSync } from "node:fs";
@@ -11,9 +12,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, "public");
 const PORT = process.env.PORT || 5173;
-const MODEL = "claude-haiku-5-5";
+const CLAUDE_MODEL = "claude-haiku-5-5";
 
-// --- Load the API key from .env (this folder first, then the parent). ---
+// --- Load keys from .env (this folder first, then the parent). ---
 function loadEnvFile(path) {
   if (!existsSync(path)) return;
   for (const raw of readFileSync(path, "utf8").split("\n")) {
@@ -35,12 +36,16 @@ function loadEnvFile(path) {
 loadEnvFile(join(__dirname, ".env"));
 loadEnvFile(resolve(__dirname, "..", ".env"));
 
-const RAW_KEY =
+// Only a standard API key works with Anthropic's x-api-key API. A Claude
+// OAuth token (sk-ant-oat…, as Claude Code uses) is not usable here.
+const RAW_ANTHROPIC =
   process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_TOKEN || "";
-// Only a standard API key works with the x-api-key Messages API. A Claude
-// OAuth token (sk-ant-oat…, as Claude Code uses) is not usable here, so we
-// treat it as "no key" and let the offline engine take over cleanly.
-const API_KEY = /^sk-ant-(api|admin)/.test(RAW_KEY) ? RAW_KEY : "";
+const ANTHROPIC_KEY = /^sk-ant-(api|admin)/.test(RAW_ANTHROPIC) ? RAW_ANTHROPIC : "";
+const GEMINI_KEY = process.env.GEMINI_API_KEY || "";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+const PROVIDER = ANTHROPIC_KEY ? "claude" : GEMINI_KEY ? "gemini" : "offline";
+const MODEL = PROVIDER === "claude" ? CLAUDE_MODEL : PROVIDER === "gemini" ? GEMINI_MODEL : "";
 
 // --- Margaret's character and the trainer feedback brief. ---
 const MARGARET_SYSTEM = `You are role-playing as MARGARET for a care-training simulation. A trainee care worker (the "student") is practising how to support an older person with personal care. Your job is to be a realistic, emotionally consistent practice partner — never to break the exercise except for the one safety rule below.
@@ -70,33 +75,65 @@ Consent: whether they asked permission and offered choices rather than instructi
 Dignity: whether they protected Margaret's comfort, privacy and sense of control.
 Be warm and concrete — name one thing they did well and one thing to try next time. No score, no numbered list. Keep the whole thing under 120 words.`;
 
-// --- Claude call. Returns the text, or throws. ---
+// --- Anthropic Messages API ---
 async function callClaude({ system, messages, maxTokens }) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "x-api-key": API_KEY,
+      "x-api-key": ANTHROPIC_KEY,
       "anthropic-version": "2023-06-01",
     },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: maxTokens,
-      system,
-      messages,
-    }),
+    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: maxTokens, system, messages }),
   });
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(`Claude ${res.status}: ${detail.slice(0, 300)}`);
-  }
+  if (!res.ok) throw new Error(`Claude ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
-  const text = (data.content || [])
-    .filter((b) => b.type === "text")
-    .map((b) => b.text)
+  return (
+    (data.content || [])
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("")
+      .trim() || "..."
+  );
+}
+
+// --- Google Gemini generateContent API ---
+async function callGemini({ system, messages, maxTokens }) {
+  const contents = messages.map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: m.content }],
+  }));
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_KEY}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents,
+        generationConfig: {
+          maxOutputTokens: maxTokens,
+          temperature: 0.9,
+          // Keep replies fast and avoid thinking eating the token budget.
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+    }
+  );
+  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const data = await res.json();
+  const cand = (data.candidates || [])[0];
+  const text = (((cand && cand.content && cand.content.parts) || []))
+    .map((p) => p.text || "")
     .join("")
     .trim();
   return text || "...";
+}
+
+function callLLM(args) {
+  if (PROVIDER === "claude") return callClaude(args);
+  if (PROVIDER === "gemini") return callGemini(args);
+  return Promise.reject(new Error("offline"));
 }
 
 function readBody(req) {
@@ -133,7 +170,6 @@ function serveStatic(req, res) {
   let urlPath = decodeURIComponent(req.url.split("?")[0]);
   if (urlPath === "/") urlPath = "/index.html";
   const filePath = join(PUBLIC_DIR, urlPath);
-  // Keep the served path inside PUBLIC_DIR.
   if (!filePath.startsWith(PUBLIC_DIR)) {
     res.writeHead(403).end("Forbidden");
     return;
@@ -151,17 +187,17 @@ function serveStatic(req, res) {
 const server = createServer(async (req, res) => {
   try {
     if (req.method === "POST" && req.url === "/api/chat") {
-      if (!API_KEY) return sendJson(res, 503, { offline: true });
+      if (PROVIDER === "offline") return sendJson(res, 503, { offline: true });
       const { messages } = JSON.parse((await readBody(req)) || "{}");
       if (!Array.isArray(messages) || messages.length === 0) {
         return sendJson(res, 400, { error: "messages required" });
       }
-      const reply = await callClaude({ system: MARGARET_SYSTEM, messages, maxTokens: 300 });
-      return sendJson(res, 200, { reply, source: "claude" });
+      const reply = await callLLM({ system: MARGARET_SYSTEM, messages, maxTokens: 400 });
+      return sendJson(res, 200, { reply, source: PROVIDER });
     }
 
     if (req.method === "POST" && req.url === "/api/feedback") {
-      if (!API_KEY) return sendJson(res, 503, { offline: true });
+      if (PROVIDER === "offline") return sendJson(res, 503, { offline: true });
       const { transcript } = JSON.parse((await readBody(req)) || "{}");
       if (!Array.isArray(transcript) || transcript.length === 0) {
         return sendJson(res, 400, { error: "transcript required" });
@@ -169,34 +205,31 @@ const server = createServer(async (req, res) => {
       const lines = transcript
         .map((t) => `${t.role === "assistant" ? "Margaret" : "Student"}: ${t.content}`)
         .join("\n");
-      const feedback = await callClaude({
+      const feedback = await callLLM({
         system: FEEDBACK_SYSTEM,
         messages: [{ role: "user", content: `Transcript:\n\n${lines}` }],
-        maxTokens: 350,
+        maxTokens: 500,
       });
-      return sendJson(res, 200, { feedback, source: "claude" });
+      return sendJson(res, 200, { feedback, source: PROVIDER });
     }
 
     if (req.method === "GET" && req.url === "/api/status") {
-      return sendJson(res, 200, { engine: API_KEY ? "claude" : "offline", model: MODEL });
+      return sendJson(res, 200, { engine: PROVIDER, model: MODEL });
     }
 
     if (req.method === "GET" || req.method === "HEAD") return serveStatic(req, res);
 
     res.writeHead(405, { "content-type": "text/plain" }).end("Method not allowed");
   } catch (err) {
-    // A failed Claude call tells the browser to fall back, rather than breaking the session.
+    // A failed LLM call tells the browser to fall back, rather than breaking the session.
     sendJson(res, 502, { offline: true, error: String(err.message || err) });
   }
 });
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`Margaret running on http://localhost:${PORT}`);
-  if (API_KEY) {
-    console.log(`Engine: Claude (${MODEL})`);
-  } else if (RAW_KEY) {
-    console.log("Engine: offline — the token in .env isn't a standard API key (needs sk-ant-api…). Add one to enable Claude.");
-  } else {
-    console.log("Engine: offline (no API key found) — browser fallback will be used");
-  }
+  if (PROVIDER === "claude") console.log(`Engine: Claude (${MODEL})`);
+  else if (PROVIDER === "gemini") console.log(`Engine: Gemini (${MODEL})`);
+  else if (RAW_ANTHROPIC) console.log("Engine: offline — the ANTHROPIC token in .env isn't a standard API key, and no GEMINI_API_KEY was found. Add one to enable a live model.");
+  else console.log("Engine: offline (no API key found) — browser fallback will be used");
 });

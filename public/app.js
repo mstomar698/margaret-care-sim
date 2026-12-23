@@ -20,7 +20,8 @@
   const feedbackEl = $("feedback");
   const feedbackBody = $("feedback-body");
 
-  let engineMode = "offline"; // "claude" | "offline" — decided on load
+  let engineMode = "offline"; // "claude" | "gemini" | "offline" — decided on load
+  const isOnline = () => engineMode !== "offline";
   let history = []; // {role:'user'|'assistant', content} — the real transcript
   let offlineSession = MargaretEngine.createSession();
   let busy = false;
@@ -47,14 +48,15 @@
 
   function setStatus(t) { statusEl.textContent = t || ""; }
   function setBadge() {
-    if (engineMode === "claude") {
-      badgeEl.textContent = "Claude";
+    const labels = { claude: "Claude", gemini: "Gemini" };
+    if (isOnline()) {
+      badgeEl.textContent = labels[engineMode] || "Live";
       badgeEl.classList.remove("offline");
-      badgeEl.title = "Margaret is powered by Claude";
+      badgeEl.title = "Margaret is powered by " + (labels[engineMode] || "a live model");
     } else {
       badgeEl.textContent = "Offline mode";
       badgeEl.classList.add("offline");
-      badgeEl.title = "No API key found — using the built-in scripted stand-in";
+      badgeEl.title = "No usable API key — using the built-in scripted stand-in";
     }
   }
 
@@ -97,7 +99,7 @@
     const off = MargaretEngine.respond(offlineSession, text);
 
     let reply, outOfCharacter;
-    if (engineMode === "offline" || off.outOfCharacter) {
+    if (!isOnline() || off.outOfCharacter) {
       // Offline, or the student-distress tripwire fired (handled identically either way).
       reply = off.reply;
       outOfCharacter = off.outOfCharacter;
@@ -141,7 +143,7 @@
     setStatus("Gathering your feedback…");
 
     let fb;
-    if (engineMode === "offline") {
+    if (!isOnline()) {
       fb = MargaretEngine.feedback(offlineSession);
     } else {
       try {
@@ -291,7 +293,7 @@
       const r = await fetch("/api/status");
       if (r.ok) {
         const data = await r.json();
-        engineMode = data.engine === "claude" ? "claude" : "offline";
+        engineMode = data.engine || "offline";
       }
     } catch (e) {
       engineMode = "offline"; // opened as a static file, or no server

@@ -16,16 +16,16 @@ Built as a training aid: the point is to practise the human part of care work in
 
 | Mode | When | How Margaret answers |
 | --- | --- | --- |
-| **Claude** | an API key is set | Powered by Claude (Haiku 5.5) for natural, improvised dialogue |
+| **Live model** | an API key is set | Powered by **Google Gemini (2.5 Flash)** — or Claude, if an Anthropic key is set instead — for natural, improvised dialogue |
 | **Offline** | no key, or the backend isn't reachable | A built-in scripted, stateful stand-in with the same behaviour |
 
-The browser always calls the local backend first; if there's no key or the call fails, it falls back to the offline engine mid-session without breaking anything. The engine in use is shown as a badge in the top corner.
+The browser always calls the local backend first; if there's no key or the call fails, it falls back to the offline engine mid-session without breaking anything. The engine in use is shown as a badge in the top corner (Gemini / Claude / Offline).
 
 ## Run it
 
 ```bash
-# 1. (optional, for the Claude engine) put your key in .env
-cp .env.example .env        # then paste your key into ANTHROPIC_API_TOKEN
+# 1. (optional, for the live engine) put a key in .env
+cp .env.example .env        # then paste your key into GEMINI_API_KEY
 
 # 2. start it — no npm install needed, it has no dependencies
 npm start                   # or: node server.js
@@ -35,7 +35,8 @@ npm start                   # or: node server.js
 ```
 
 - **Node 18+** is required (it uses the built-in `fetch`).
-- The key is read from `.env` in this folder, or the parent folder, and **never reaches the browser** — the backend makes the Claude call.
+- The key is read from `.env` in this folder, or the parent folder, and **never reaches the browser** — the backend makes the model call.
+- It prefers `GEMINI_API_KEY`; if a valid Anthropic key (`ANTHROPIC_API_TOKEN`, starting `sk-ant-api…`) is set, that's used instead.
 - **No key?** It still runs — just on the offline engine.
 - You can also open `public/index.html` directly with no server at all; it runs fully offline in the browser.
 
@@ -44,8 +45,8 @@ npm start                   # or: node server.js
 ## How it's built
 
 - **No framework, no build step, no dependencies.** Plain HTML/CSS/JS on the front, a ~150-line Node `http` server on the back.
-- `server.js` — serves the static files and two endpoints (`/api/chat`, `/api/feedback`) that call Claude with Margaret's character prompt and a trainer feedback prompt.
-- `public/app.js` — the UI, the Web Speech API (recognition + synthesis), conversation memory, and the Claude-or-offline wiring.
+- `server.js` — serves the static files and two endpoints (`/api/chat`, `/api/feedback`) that call the model (Gemini or Claude) with Margaret's character prompt and a trainer feedback prompt.
+- `public/app.js` — the UI, the Web Speech API (recognition + synthesis), conversation memory, and the live-or-offline wiring.
 - `public/engine.js` — the offline Margaret: tone scoring, a trust-based state machine, the distress tripwire, and the feedback generator.
 
 See [DESIGN-NOTE.md](DESIGN-NOTE.md) for the design choices, limitations, cost per session and next steps.
