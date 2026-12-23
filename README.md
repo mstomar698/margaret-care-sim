@@ -16,7 +16,7 @@ Built as a training aid: the point is to practise the human part of care work in
 
 | Mode | When | How Margaret answers |
 | --- | --- | --- |
-| **Live model** | an API key is set | Powered by **Google Gemini (2.5 Flash)** — or Claude, if an Anthropic key is set instead — for natural, improvised dialogue |
+| **Live model** | an API key is set | Powered by **Google Gemini (3.5 Flash-Lite)** — or Claude, if an Anthropic key is set instead — for natural, improvised dialogue |
 | **Offline** | no key, or the backend isn't reachable | A built-in scripted, stateful stand-in with the same behaviour |
 
 The browser always calls the local backend first; if there's no key or the call fails, it falls back to the offline engine mid-session without breaking anything. The engine in use is shown as a badge in the top corner (Gemini / Claude / Offline).

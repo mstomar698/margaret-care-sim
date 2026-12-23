@@ -48,7 +48,7 @@ const fileEnv = {
 const RAW_ANTHROPIC = fileEnv.ANTHROPIC_API_KEY || fileEnv.ANTHROPIC_API_TOKEN || "";
 const ANTHROPIC_KEY = /^sk-ant-(api|admin)/.test(RAW_ANTHROPIC) ? RAW_ANTHROPIC : "";
 const GEMINI_KEY = fileEnv.GEMINI_API_KEY || "";
-const GEMINI_MODEL = fileEnv.GEMINI_MODEL || "gemini-2.5-flash";
+const GEMINI_MODEL = fileEnv.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 const PROVIDER = ANTHROPIC_KEY ? "claude" : GEMINI_KEY ? "gemini" : "offline";
 const MODEL = PROVIDER === "claude" ? CLAUDE_MODEL : PROVIDER === "gemini" ? GEMINI_MODEL : "";
@@ -109,6 +109,12 @@ async function callGemini({ system, messages, maxTokens }) {
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
   }));
+  const generationConfig = { maxOutputTokens: maxTokens, temperature: 0.9 };
+  // thinkingBudget:0 keeps 2.5-class replies fast; Gemini 3.x rejects it, so
+  // only send it where it's accepted.
+  if (/^gemini-2\.5/.test(GEMINI_MODEL)) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_KEY}`,
     {
@@ -117,12 +123,7 @@ async function callGemini({ system, messages, maxTokens }) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents,
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          temperature: 0.9,
-          // Keep replies fast and avoid thinking eating the token budget.
-          thinkingConfig: { thinkingBudget: 0 },
-        },
+        generationConfig,
       }),
     }
   );

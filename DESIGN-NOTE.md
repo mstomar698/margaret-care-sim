@@ -9,12 +9,12 @@ Care trainees need to practise the *human* part of personal care — reading som
 ## Design choices
 
 - **Voice-first, because the skill is spoken.** Input and output both use the browser's Web Speech API — no recording leaves the machine, and there's nothing to install. Typing is kept as a fallback for browsers without a mic.
-- **Behaviour, not a script tree.** With a key set, Margaret is driven by a live model (Google **Gemini 2.5 Flash** by default, or Claude if an Anthropic key is supplied) through a character prompt that defines her fear of slipping, the cold, and being exposed — and tells her to resist when rushed and soften when respected. This makes her improvise instead of matching keywords, which is what makes practice feel real.
+- **Behaviour, not a script tree.** With a key set, Margaret is driven by a live model (Google **Gemini 3.5 Flash-Lite** by default, or Claude if an Anthropic key is supplied) through a character prompt that defines her fear of slipping, the cold, and being exposed — and tells her to resist when rushed and soften when respected. This makes her improvise instead of matching keywords, which is what makes practice feel real.
 - **A real fallback, so a demo never dies.** The same behaviour is re-implemented as an offline, stateful engine (`engine.js`): a trust score that rises with gentle language and falls with forceful language, a few conversational beats, and the same memory and feedback. The browser uses Claude when it can and the offline engine when it can't — even mid-session.
 - **Memory with honest lapses.** The whole conversation is sent each turn, so Margaret stays consistent; the character prompt also asks for the occasional gentle forgetting, which is truer to mild memory loss than perfect recall.
 - **The student's safety is a hard rule.** If the *trainee* sounds genuinely distressed, the role-play stops and points them to a trainer. This runs as a front-end tripwire **and** as a prompt rule, so it fires even if the model would have missed it.
 - **Dignity baked into the feedback.** Ending a session returns short feedback on exactly the three things that matter here — communication, consent, dignity — naming one thing done well and one to try next, with no score to game.
-- **Chose a fast flash-class model** (Gemini 2.5 Flash) for latency — voice needs a quick reply — and cost, with thinking turned off so replies come back promptly; the warmth comes from the prompt, not a bigger model.
+- **Chose a fast, low-cost flash-lite model** (Gemini 3.5 Flash-Lite) for latency — voice needs a quick reply — and for cost; the warmth comes from the prompt, not a bigger model.
 
 ## Limitations
 
@@ -26,7 +26,7 @@ Care trainees need to practise the *human* part of personal care — reading som
 
 ## Cost per session
 
-Using Gemini 2.5 Flash ($0.30 per million input tokens, $2.50 per million output). A typical 5-minute session is about ten exchanges plus the feedback — roughly 11k input and 1.4k output tokens once the growing transcript is counted.
+Using Gemini 3.5 Flash-Lite ($0.30 per million input tokens, $2.50 per million output). A typical 5-minute session is about ten exchanges plus the feedback — roughly 11k input and 1.4k output tokens once the growing transcript is counted.
 
 - **Typical session: well under one US cent** (~$0.007, roughly ₹0.5–₹0.6).
 - **A long, busy session** (double the turns): around **one to two US cents** (~$0.015).
