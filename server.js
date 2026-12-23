@@ -14,9 +14,10 @@ const PUBLIC_DIR = join(__dirname, "public");
 const PORT = process.env.PORT || 5173;
 const CLAUDE_MODEL = "claude-haiku-5-5";
 
-// --- Load keys from .env (this folder first, then the parent). ---
-function loadEnvFile(path) {
-  if (!existsSync(path)) return;
+// --- Load keys from .env files only. ---
+function parseEnvFile(path) {
+  const out = {};
+  if (!existsSync(path)) return out;
   for (const raw of readFileSync(path, "utf8").split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
@@ -30,19 +31,24 @@ function loadEnvFile(path) {
     ) {
       val = val.slice(1, -1);
     }
-    if (!(key in process.env)) process.env[key] = val;
+    out[key] = val;
   }
+  return out;
 }
-loadEnvFile(join(__dirname, ".env"));
-loadEnvFile(resolve(__dirname, "..", ".env"));
+// Keys come only from .env files — this folder's wins over the parent's.
+// Ambient shell environment variables are deliberately ignored, so the app
+// only ever uses a key that actually lives in the project.
+const fileEnv = {
+  ...parseEnvFile(resolve(__dirname, "..", ".env")),
+  ...parseEnvFile(join(__dirname, ".env")),
+};
 
 // Only a standard API key works with Anthropic's x-api-key API. A Claude
 // OAuth token (sk-ant-oat…, as Claude Code uses) is not usable here.
-const RAW_ANTHROPIC =
-  process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_TOKEN || "";
+const RAW_ANTHROPIC = fileEnv.ANTHROPIC_API_KEY || fileEnv.ANTHROPIC_API_TOKEN || "";
 const ANTHROPIC_KEY = /^sk-ant-(api|admin)/.test(RAW_ANTHROPIC) ? RAW_ANTHROPIC : "";
-const GEMINI_KEY = process.env.GEMINI_API_KEY || "";
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const GEMINI_KEY = fileEnv.GEMINI_API_KEY || "";
+const GEMINI_MODEL = fileEnv.GEMINI_MODEL || "gemini-2.5-flash";
 
 const PROVIDER = ANTHROPIC_KEY ? "claude" : GEMINI_KEY ? "gemini" : "offline";
 const MODEL = PROVIDER === "claude" ? CLAUDE_MODEL : PROVIDER === "gemini" ? GEMINI_MODEL : "";
